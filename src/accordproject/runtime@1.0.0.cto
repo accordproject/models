@@ -1,0 +1,337 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Requires map types whose values are imported from another namespace to
+// serialize correctly, which first held at 4.2.0 (accordproject/concerto#1279).
+// The declared floor tracks the release the models build supports, which is
+// Concerto 5 since #204.
+concerto version "^5.0.0"
+
+/**
+ * Everything that crosses the boundary between a host and a template engine:
+ *
+ *   trigger(agreement, state, request, inputs) returns Committed, Rejection or Fault
+ *
+ * It imports only other base namespaces, never a domain namespace.
+ *
+ * The decorators that describe what an interface's requests answer, decline
+ * and emit are not declared here: they depend on accordproject/concerto#1737.
+ */
+namespace org.accordproject.runtime@1.0.0
+
+import org.accordproject.crypto@1.0.0.ContentHash from https://models.accordproject.org/crypto/crypto@1.0.0.cto
+import org.accordproject.money@1.0.0.PreciseAmount from https://models.accordproject.org/money@1.0.0.cto
+import org.accordproject.party@1.0.0.PartyRef from https://models.accordproject.org/accordproject/party@1.0.0.cto
+import org.accordproject.template@1.0.0.TemplateReference from https://models.accordproject.org/accordproject/template@1.0.0.cto
+import org.accordproject.templatedata@1.0.0.StateData from https://models.accordproject.org/accordproject/templatedata@1.0.0.cto
+
+// ── Requests and responses ───────────────────────────────────────────────
+
+/** Every request. No requestId, identity or time: those are inputs the host attests. */
+abstract transaction Request {}
+
+/** Every response a handler returns. */
+abstract transaction Response {}
+
+/**
+ * A request the host sends on its own calendar (end of day, month end), as
+ * the system principal, to each instance whose template implements the
+ * interface that declares it. Its Declined comes back inside a Committed
+ * result: the occurrence is consumed.
+ */
+abstract transaction OperatorRequest extends Request {}
+
+/** The response in the Committed result of instantiation (revision 0, every init run). */
+transaction Instantiated extends Response {
+  o String agreement
+  o ContentHash agreementHash
+}
+
+/** A refusal: returned, never thrown. From a caller's request it is a Rejection. */
+abstract transaction Declined extends Response {}
+
+/** The inputs expected an instance at a revision it has moved on from. The host may retry against `current`. */
+transaction StaleRevision extends Declined {
+  o String instance
+  o Integer expected
+  o Integer current
+}
+
+/**
+ * A caller's request the engine could not hand to any
+ * logic, because it is not valid against its model, or no handler of the
+ * instance it enters at takes its type. No logic ran.
+ */
+transaction RequestNotAccepted extends Declined {
+  o String requestType
+  o String reason
+}
+
+// ── Inputs: what the host attests ────────────────────────────────────────
+
+/** The rules an assurance was verified under, published with the package that defines the assurance. */
+concept TrustProfile {
+  o String id
+  o String version
+}
+
+/** Something the host's trust layer verified for this request. Extension packages define the subtypes. */
+abstract concept Assurance {
+  o TrustProfile profile
+}
+
+abstract concept Principal {}
+
+/** The host itself: payments reported, outcomes, timer firings and operator requests. */
+concept SystemPrincipal extends Principal {}
+
+/** A person, system or AI agent calling, the party it claims to act for, and what the host verified for this request. */
+concept ActorPrincipal extends Principal {
+  o PartyRef actor
+  o PartyRef onBehalfOf optional
+  o Assurance[] assurances
+}
+
+/** The instance, anywhere in the tree, whose state the caller's decision rests on, at the revision it read. */
+concept RevisionExpectation {
+  o String instance
+  o Integer revision
+}
+
+/**
+ * A value a system of record owns, such as the sales of a work. Fact
+ * interfaces (versioned namespaces like any other interface) declare its
+ * subtypes; a template lists the facts it reads in its manifest's `reads`.
+ * A read of a fact type that is one record of many gives `key`, the path in
+ * the reader's data of the value that names the record, and the engine checks
+ * each fact the host supplies against it.
+ */
+abstract concept Fact {}
+
+/**
+ * A fact the host read for this request, keyed by the instance that reads
+ * it and the read's name in that instance's manifest: the record version it
+ * read (asOf, the record's own version, for the host's concurrency control:
+ * logic never sees it) and the value.
+ */
+concept HostFact {
+  o String instance
+  o String name
+  o String asOf optional
+  o Fact value
+}
+
+concept Inputs {
+  o Principal principal
+  /** Business time: a UTC instant, never earlier than the last committed request's. */
+  o DateTime now
+  o String requestId
+  /** Optional: the instance and revision the caller's decision rests on. Without it a request is never stale. */
+  o RevisionExpectation expect optional
+  /**
+   * Every fact the agreement's templates read that no ancestor provides, read
+   * once for this request, by reading instance and read name. A required fact
+   * the host leaves out faults the request only if logic reads it.
+   */
+  o HostFact[] facts optional
+  /**
+   * The instance a system delivery is addressed to (a timer
+   * firing or an operator request). Absent means the document root, where
+   * every caller's request enters. An outcome goes to the instance its
+   * effect id names, whatever this says.
+   */
+  o String instance optional
+}
+
+// ── Emitted: notifications and effects ───────────────────────────────────
+
+/** Set by the engine, never by logic: id from (agreement, instance path, revision, ordinal). */
+abstract event Emitted {
+  o String id
+  o Integer revision
+  o Integer ordinal
+}
+
+/** For observers. Nothing comes back. */
+abstract event Notification extends Emitted {}
+
+/** An act the agreement depends on. It always gets an EffectOutcome. */
+abstract event Effect extends Emitted {}
+
+/**
+ * A party owes performance; the performance reaches the agreement later as a
+ * request. This is the announcement logic emits. The durable record of an
+ * obligation and its lifecycle is org.accordproject.obligation@1.0.0's.
+ */
+abstract event Obligation extends Notification {
+  o PartyRef obligor
+  o PartyRef obligee
+  o DateTime dueAt optional
+}
+
+/** A payment owed. `description`, if any, is fixed text: names, amounts and dates go in typed fields. */
+event PaymentObligation extends Obligation {
+  o PreciseAmount amount
+  o String description optional
+}
+
+event NoticeObligation extends Obligation {
+  o String title
+  o String message
+}
+
+enum EffectStatus {
+  o SUCCEEDED
+  o REJECTED
+}
+
+/** From the system principal, to the instance that emitted the effect. Cannot be rejected. */
+transaction EffectOutcome extends Request {
+  o String effectId
+  o EffectStatus status
+  o String detail optional
+}
+
+/** The response in a Committed result for an outcome the instance handled. */
+transaction EffectOutcomeRecorded extends Response {
+  o String effectId
+  o EffectStatus status
+}
+
+/** The response for a duplicate outcome, discarded against pendingEffects. Nothing changes. */
+transaction EffectOutcomeDiscarded extends Response {
+  o String effectId
+}
+
+// ── Timers ───────────────────────────────────────────────────────────────
+
+/** A template's timer requests extend this. The engine sets timerId and dueAt from setTimer. */
+abstract transaction TimerFiring extends Request {
+  o String timerId
+  o DateTime dueAt
+}
+
+concept Timer {
+  o String id
+  o DateTime at
+  o TimerFiring request
+}
+
+// ── Artifacts ────────────────────────────────────────────────────────────
+
+/** Drafted text and its hash (over the canonical markdown's UTF-8 bytes), kept by the host as evidence. */
+concept Artifact {
+  o String kind
+  o String text
+  o ContentHash hash
+  o TemplateReference template optional
+  /** The instance that drafted it. */
+  o String instance optional
+}
+
+// ── State ────────────────────────────────────────────────────────────────
+
+/** One instance's state, the content hash of the template that wrote it, and its own revision. */
+concept InstanceState {
+  o ContentHash template
+  o Integer revision
+  o StateData state
+}
+
+map InstanceStates {
+  o String
+  o InstanceState
+}
+
+/** An effect waiting for its outcome, and the instance that emitted it. */
+concept PendingEffect {
+  o String instance
+  o Effect effect
+}
+
+/** A timer, and the instance that set it. */
+concept ScheduledTimer {
+  o String instance
+  o Timer timer
+}
+
+concept AgreementState {
+  /** The agreement's id. */
+  o String agreement
+  /** SHA-256 over the canonical agreement (its templates by hash and its data). */
+  o ContentHash agreementHash
+  o Integer revision
+  /** The business time of the last commit, which the next may not precede. */
+  o DateTime businessTime
+  o InstanceStates states
+  o PendingEffect[] pendingEffects
+  o ScheduledTimer[] timers
+}
+
+// ── Results ──────────────────────────────────────────────────────────────
+
+concept TimerCancelled {
+  o String instance
+  o String id
+}
+
+/** The semantic body: what vectors compare byte for byte. */
+concept CommittedBody {
+  o Response response
+  o AgreementState state
+  o Notification[] notifications
+  o Effect[] effects
+  o ScheduledTimer[] timersSet
+  o TimerCancelled[] timersCancelled
+  o Artifact[] artifacts
+  o Integer revisionFrom
+  o Integer revisionTo
+}
+
+/** Outside the semantic body: never compared. */
+concept Provenance {
+  o String engine
+  o String semantics
+  o Integer durationMs
+}
+
+abstract concept Result {}
+
+concept Committed extends Result {
+  o CommittedBody body
+  o Provenance provenance
+}
+
+concept RejectionBody {
+  o Declined response
+  /**
+   * The instance that made the decline: the root, or the clause whose
+   * decline the root passed up unchanged. For a decline the engine makes
+   * (StaleRevision, RequestNotAccepted), the instance it was made for.
+   */
+  o String declinedBy
+}
+
+/** Answers a caller's request: no state change, no effects, no revision. */
+concept Rejection extends Result {
+  o RejectionBody body
+  o Provenance provenance
+}
+
+/** A defect or a resource limit. Nothing was committed. */
+concept Fault extends Result {
+  o String message
+  o String instance optional
+  o Provenance provenance
+}

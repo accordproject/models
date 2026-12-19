@@ -1,0 +1,135 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Requires a Concerto with map type support, which first held at 4.0.0. The
+// declared floor tracks the release the models build supports, which is
+// Concerto 5 since #204.
+concerto version "^5.0.0"
+
+/**
+ * Agreements and the documents that record them.
+ *
+ * An agreement is a container of documents: Agreement, then
+ * AgreementDocument[], then Clause. Each document is the root of its own tree
+ * of clauses, and one document is primary: a caller's request enters there.
+ * Documents and clauses are contained, not relationships, and parties are
+ * PartyRefs, so an agreement is a self-contained value that can be hashed,
+ * stored and sent without a registry to resolve it.
+ *
+ * Instance ids: every document and clause is a template instance with an id,
+ * which keys its state in runtime@1.0.0's AgreementState. The id is the
+ * document's id, then the clause's slot path in kebab-case and, in a repeated
+ * slot, the clause's key: "licence", "licence/late-payment", "schedule".
+ *
+ * Scope: this model records structure and provenance. It does not carry
+ * prose, which is defined by the templates. An inline clause, written in its
+ * parent's grammar, is not a Clause: its data is part of its document's data.
+ *
+ * Left to extension profiles: order of precedence between documents,
+ * supersession and amendment, incorporation by reference, and the roles
+ * parties play.
+ */
+namespace org.accordproject.agreement@1.0.0
+
+import org.accordproject.crypto@1.0.0.ContentHash from https://models.accordproject.org/crypto/crypto@1.0.0.cto
+import org.accordproject.templatedata@1.0.0.TemplateData from https://models.accordproject.org/accordproject/templatedata@1.0.0.cto
+import org.accordproject.party@1.0.0.PartyRef from https://models.accordproject.org/accordproject/party@1.0.0.cto
+import org.accordproject.template@1.0.0.TemplateReference from https://models.accordproject.org/accordproject/template@1.0.0.cto
+
+/**
+ * A clause: a template instance in a slot of its document's tree. Its
+ * template is absent only in a slot fixed to one template (the parent's
+ * manifest names it).
+ */
+concept Clause {
+  o TemplateReference template optional
+  o TemplateData data
+}
+
+/**
+ * A document's clauses by slot path inside the document: "late-payment",
+ * "schedule/m-delivery" in a repeated slot, "a/b" for a clause of a clause.
+ */
+map ClauseMap {
+  o String
+  o Clause
+}
+
+/** Which document fills each document reference the document's templates declare (manifest "documents"): name → documentId. */
+map DocumentReferences {
+  o String
+  o String
+}
+
+/**
+ * A document: the root of its own clause tree, drafted and accepted as
+ * itself. A document whose template has no logic is a text document:
+ * drafted, never triggered, with no state; it is never the primary.
+ */
+concept AgreementDocument {
+  o String documentId regex=/^[A-Za-z0-9._-]+$/
+  /** SHA-256 over the canonical document: its id, each instance's id, template hash and data, and its references (when it has any). Computed by the engine. */
+  o ContentHash documentHash optional
+  o TemplateReference template
+  o TemplateData data
+  o ClauseMap clauses optional
+  o DocumentReferences references optional
+}
+
+/**
+ * An agreement: its documents, the primary one (where a caller's request
+ * enters) and its parties.
+ */
+concept Agreement {
+  o String agreementId
+  /**
+   * SHA-256 over the canonical agreement: its id, every instance's id,
+   * template hash and data (the primary document first, then the others in
+   * order, each in tree order), and, when present, the documents'
+   * references and the parties. Computed by the engine.
+   */
+  o ContentHash agreementHash optional
+  /** The documentId of the primary document. */
+  o String primary
+  o AgreementDocument[] documents
+  o PartyRef[] parties optional
+}
+
+/**
+ * Portable provenance for an instantiated agreement.
+ *
+ * This is a projection for records which must travel standalone, such as
+ * obligations, attestations and settlement evidence.
+ *
+ * agreementId corresponds to Agreement.agreementId. template is optional
+ * because an agreement carries no template of its own; supply it when the
+ * provenance derives from a single document. documentId names the document the
+ * reference points into, and clausePath a clause within it: the key in
+ * AgreementDocument.clauses, or a path into an inline clause in the document's
+ * data. A clause path is only unique within its document, so a reference into
+ * an agreement of several documents needs both.
+ *
+ * agreementHash and documentHash are the hashes Agreement and
+ * AgreementDocument define. documentHash is the hash of the document that
+ * documentId names, and covers every clause in it, so a clause has no hash of
+ * its own.
+ */
+concept AgreementReference {
+  o String agreementId
+  o ContentHash agreementHash optional
+  o TemplateReference template optional
+  o String documentId optional
+  o ContentHash documentHash optional
+  o String clausePath optional
+}
