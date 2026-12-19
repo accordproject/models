@@ -20,7 +20,7 @@ namespace org.accordproject.party@1.0.0
  * A party to an agreement.
  *
  * Party is registry-resident: it is the target of relationships from models
- * which can assume a resolver, such as agreement@1.0.0.
+ * which can assume a resolver. agreement@1.0.0 names parties with PartyRef.
  */
 participant Party identified by partyId {
   o String partyId
@@ -31,8 +31,9 @@ participant Party identified by partyId {
  * A portable, self-contained projection of a Party.
  *
  * PartyRef is the serializable form used by records which must travel
- * standalone and therefore cannot assume a registry: obligations, attestations
- * and settlement evidence. scheme names the identifier authority, for example
+ * standalone and therefore cannot assume a registry: agreements, obligations,
+ * attestations and settlement evidence. Two references name the same party
+ * when both id and scheme are equal. scheme names the identifier authority, for example
  * "did", "lei" or "email", so that id can be resolved without ambiguity.
  *
  * A PartyRef with scheme "party" and id equal to Party.partyId denotes the
@@ -41,9 +42,9 @@ participant Party identified by partyId {
  * PartyRef deliberately carries no role. A role is a property of an act, not
  * of a party: the same party may be a signatory on one document and a witness
  * on another, and may sign in different roles on documents within one
- * agreement. Role therefore belongs on the record of the act — on
- * agreement@1.0.0's AgreementParty for a party's role under an agreement, and
- * on an attestation for the capacity in which a signature was given. label is
+ * agreement. Role therefore belongs on the record of the act, such as an
+ * attestation for the capacity in which a signature was given, and a party's
+ * role under an agreement belongs in its template's data. label is
  * a display name only and must not be used to carry one.
  */
 concept PartyRef {

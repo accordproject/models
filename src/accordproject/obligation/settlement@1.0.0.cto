@@ -101,6 +101,10 @@ asset SettlementObligation extends PaymentObligation {
  * artifact.hash commits to the evidence document. A later record links to the
  * preceding record with previousEvidenceHash, forming the pending-to-settled
  * (and, when needed, reversed or disputed) evidence chain.
+ *
+ * resultingStateHash is SHA-256 over the canonical runtime@1.0.0
+ * AgreementState that the evaluation committed: the whole agreement's state,
+ * not one instance's.
  */
 asset SettlementEvidence identified by evidenceId {
   o String evidenceId

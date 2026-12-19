@@ -18,8 +18,8 @@ concerto version "^3.0.0"
  * The extension points a template declares its own types against.
  *
  * These are the two concepts every template subclasses: one for the variables
- * it instantiates, one for the state its logic keeps. They are deliberately
- * empty, and this namespace deliberately imports nothing.
+ * it instantiates, one for the state its logic keeps. This
+ * namespace deliberately imports nothing.
  *
  * They are held apart from the models that consume them so that declaring the
  * shape of a template's own data does not require taking on the agreement
@@ -30,7 +30,7 @@ concerto version "^3.0.0"
  *
  * Keeping this namespace free of imports also keeps it free of the Concerto
  * version floors its consumers carry: agreement@1.0.0 and runtime@1.0.0 both
- * declare map types and require Concerto 4, while a template that only
+ * declare map types and require Concerto 5, while a template that only
  * subclasses these two concepts stays on Concerto 3 syntax.
  */
 namespace org.accordproject.templatedata@1.0.0
@@ -44,8 +44,9 @@ namespace org.accordproject.templatedata@1.0.0
  * the envelope's type and its relationship URIs stay stable across template
  * versions.
  *
- * The data of a clause is a subtree of the document's data, addressed by the
- * clause's instance path. A clause does not carry its own copy.
+ * A clause composed from its own template carries its own data, in
+ * agreement@1.0.0's Clause.data. An inline clause's data is a subtree of its
+ * document's data.
  *
  * Extending this concept is what declares a template's data. A template's
  * model holds exactly one concrete subtype of TemplateData, and that subtype
@@ -68,20 +69,25 @@ namespace org.accordproject.templatedata@1.0.0
  * A template's data should name parties with party@1.0.0's PartyRef rather
  * than with a relationship to Party. Data travels to contract logic as a
  * serialized value with no resolution step, where a relationship arrives as an
- * unresolvable "resource:...#me" string. Relationships to Party belong on the
- * envelope, in agreement@1.0.0's AgreementParty, where a registry is available
- * to resolve them.
+ * unresolvable "resource:...#me" string.
+ *
+ * utcOffset is the fixed offset drafting writes every date-time in, as an ISO
+ * 8601 offset such as "+05:30". Absent, drafting uses the template's declared
+ * default, else "+00:00". A clause does not inherit its parent's offset
+ * implicitly.
  */
-abstract concept TemplateData {}
+abstract concept TemplateData {
+  o String utcOffset regex=/^[+-][0-9]{2}:[0-9]{2}$/ optional
+}
 
 /**
  * The extension point for template-specific runtime state.
  *
  * A template declares one concrete subtype, and as with TemplateData that
  * subtype is found by its parent type rather than by a decorator. It is
- * carried in runtime@1.0.0's AgreementState.data for state scoped to the
- * agreement, and as a ClauseStates value, keyed by clause instance path, for
- * state scoped to a clause.
+ * carried in runtime@1.0.0's InstanceState, one for each document or clause
+ * with logic, keyed by instance id. A template with nothing to keep declares a
+ * subtype with no fields.
  *
  * There is deliberately no lifecycle status property. What it means for a
  * clause to be, for example, active or breached is a matter for the template

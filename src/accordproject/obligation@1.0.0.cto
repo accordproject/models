@@ -24,6 +24,7 @@ import org.accordproject.crypto@1.0.0.ContentHash from https://models.accordproj
 import org.accordproject.money@1.0.0.PreciseAmount from https://models.accordproject.org/money@1.0.0.cto
 import org.accordproject.party@1.0.0.PartyRef from https://models.accordproject.org/accordproject/party@1.0.0.cto
 import org.accordproject.agreement@1.0.0.AgreementReference from https://models.accordproject.org/accordproject/agreement@1.0.0.cto
+import org.accordproject.runtime@1.0.0.Notification from https://models.accordproject.org/accordproject/runtime@1.0.0.cto
 
 /**
  * Lifecycle states for the legal obligation itself.
@@ -59,8 +60,8 @@ enum FulfilmentAttemptStatus {
  *
  * agreement uses the shared agreement@1.0.0.AgreementReference rather than a
  * local type, so that obligations, attestations and settlement evidence all
- * denote an agreement the same way. Its clausePath is the clause instance path
- * defined by agreement@1.0.0.Clause, for example "deliveries[2].inspection".
+ * denote an agreement the same way. Its documentId and
+ * clausePath name the document and clause it arises from.
  * Note that its template is optional: an agreement recorded across several
  * documents has no single template, so an obligation derived from one cannot
  * always state template provenance.
@@ -141,6 +142,19 @@ event ObligationTransition {
   o ContentHash evidenceHash optional
   o String correlationId optional
   o Long revision range=[0,]
+}
+
+/**
+ * The issue of an obligation.
+ *
+ * Logic issues an obligation by emitting this event rather than by writing the
+ * obligation record itself: the obligation registry applies it, so the record
+ * has one writer. It is a runtime@1.0.0 Notification because that is the only
+ * kind of event logic can emit without expecting an outcome. Its inherited
+ * revision is the agreement's; obligation.revision is the record's own.
+ */
+event ObligationIssued extends Notification {
+  o Obligation obligation
 }
 
 /**
